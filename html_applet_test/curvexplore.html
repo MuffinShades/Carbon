@@ -624,6 +624,105 @@ var run = (function(edat) {
                 x: this.x(cu,t),
                 y: this.y(cu,t)
             };
+        },
+        pMinDist: function(c,p) {
+            var p0 = c.p[0], p1 = c.p[1], p2 = c.p[2];
+            var tp0 = pSub(p2, p0), tp1 = pSub(p1, p0);
+
+            if (!c.compute_base) {
+
+            }
+
+            const computeBase = c.compute_base;
+
+            vec3 root_vec = vec3(0,0,0);
+
+            const int nRoots = solve_re_cubic_32_a(
+                    computeBase.x, 
+                    computeBase.y,
+                    computeBase.z 
+                        - 4.0 * pDot(p0, p)
+                        + 8.0 * pDot(p1, p)
+                        - 4.0 * pDot(p2, p),
+                    computeBase.w 
+                        - 4.0 * pDot(p1, p) 
+                        + 4.0 * pDot(p0, p),
+                    root_vec
+            );
+
+            var roots = [0,0,0];
+
+            c_dist rd;
+            //rd.nExtT = 0;
+
+            //check the roots
+            int j;
+            float t, t_i, alpha, beta, gamma, D, d_best, t_best, t_out;
+            vec2 d_vec, m;
+
+            //TODO: issue related to these endpoint calculations and the sign
+
+            //check endpoints
+            //basically just computes the time for the end pionts based on a pseudo dist and the dist based on normal dist
+            vec2 ip = p0 - p, fp = c.p2 - p, d0 = bez.ddt(c, 0.0), d1 = bez.ddt(c, 1.0), 
+                ese0 = p1 - p0, ese1 = p2 - p1;
+
+            vec2 dpm = p1, dpn = p0;
+    
+            //t = 0
+            //this works by just finding the perpendicular to a line segment going from p0 to p0  + derivative of curve at t = 0
+            //if t < 0 then we know it is a pseudo distance, the exact value of t doesnt matter in this case rather it is just used as a sign
+            d_best = pDot(ip,ip);
+            t_out = -pDot(ip, ese0) / pDot(ese0, ese0);
+            t_best = 0.0;
+            d_vec = ip;
+
+            //t = 1
+            //same thing goes as previous but instead it's a curve / line segment defined from p2 - its derivative -> p2
+            //this time checking for t > 1.0 since if it is greater than 1 than it is again a pseudo distance
+            float eDist = dot(fp, fp);
+
+            if (eDist < d_best) {
+                d_best = eDist;
+                t_best = 1.0;
+                ese1 = p2 - p1;
+                t_out = dot(p - p1, ese1) / dot(ese1, ese1);
+                d_vec = fp;
+                dpm = p2;
+                dpn = p1;
+            }
+
+            for (j = 0; j < nRoots; j++) {
+                t = roots[j];
+
+                if (t > 1.0 || t < 0.0)
+                    continue;
+
+                //check root compatibility
+                t_i = 1.0 - t;
+                alpha = t_i * t_i;
+                beta = 2.0 * t_i * t;
+                gamma = t * t;
+                m = alpha * p0 + beta * p1 + gamma * p2 - p;
+                D = dot(m,m);
+
+                if (D < d_best) {
+                    d_best = D;
+                    d_vec = m;
+                    t_best = t;
+                    t_out = t;
+                    dpm = p2;
+                    dpn = p0;
+                }
+            }
+
+            //return computed distance
+            float s_dist = nz_sign(cross2(dpm - dpn, d_vec)) * sqrt(d_best);
+    
+            rd.d = s_dist;
+            rd.t = t_out;
+
+            return rd;
         }
     }
 
