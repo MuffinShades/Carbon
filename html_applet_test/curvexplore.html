@@ -179,16 +179,16 @@ const clickGrace = 2;
             
 var curve = function(p0, p1, p2) {
     this.p = [p0,p1,p2];
-    /*this.colorComponent = {
+    this.colorComponent = {
         r: Math.random() * 255,
         g: Math.random() * 255,
         b: Math.random() * 255
-    };*/
-    this.colorComponent = {
+    };
+    /*this.colorComponent = {
         r: 40,
         g: 40,
         b: 40
-    };
+    };*/
     this.color = `rgb(${this.colorComponent.r}, ${this.colorComponent.g}, ${this.colorComponent.b})`;
     this.darkColor = `rgb(${this.colorComponent.r * 0.75}, ${this.colorComponent.g * 0.75}, ${this.colorComponent.b * 0.75})`;
     this.updateColor = function() {
@@ -472,6 +472,40 @@ var run = (function(edat) {
                 cu[cc.ci].p[cc.cp].y = cu[movCurve].p[movPoint].y;
             }
         }
+
+        if (cu.length <= 0) return;
+
+        var amouse = {x:(mouse.x - ctrans.x)  / ctrans.xs, y:(mouse.y - ctrans.y)  / ctrans.ys};
+
+        var md = bez.pMinDist(cu[0], amouse);
+        var bestC = cu[0];
+
+        for (let i = 0; i < cu.length; i++) {
+            var c = cu[i];
+
+            var d = bez.pMinDist(c, amouse);
+
+            if (d.d < md.d) {
+                md = d;
+                bestC = c;
+            }
+        }
+
+        console.log(md);
+
+        ctx.strokeStyle = '#f00';
+        ctx.beginPath();
+        ctx.moveTo(mouse.x, mouse.y);
+        var pu = bez.p(bestC, md.t);
+
+        pu.x *= ctrans.xs;
+        pu.x += ctrans.x;
+
+        pu.y *= ctrans.ys;
+        pu.y += ctrans.y;
+
+        ctx.lineTo(pu.x,pu.y);
+        ctx.stroke();
     });
 
     can.addEventListener('mousedown', function(e) {
@@ -625,19 +659,36 @@ var run = (function(edat) {
                 y: this.y(cu,t)
             };
         },
+        cbase: {
+            compute_a_base_coord: function(v0, v1, v2) {
+                return 4.0*v0*v0-16.0*v0*v1+8.0*v0*v2+16.0*v1*v1-16.0*v1*v2+4.0*v2*v2;
+            },
+            compute_b_base_coord: function(v0, v1, v2) {
+                return -12.0*v0*v0+24.0*v0*v1-12.0*v0*v2+12.0*v0*v1-24.0*v1*v1+12.0*v1*v2;
+            },
+            compute_c_base_coord: function(v0, v1, v2) {
+                return 12.0*v0*v0-24.0*v0*v1+4.0*v0*v2+8.0*v1*v1;
+            },
+            compute_d_base_coord: function(v0, v1, v2) {
+                return -4.0*v0*v0 + 4.0*v0*v1;
+            }
+        },
         pMinDist: function(c,p) {
             var p0 = c.p[0], p1 = c.p[1], p2 = c.p[2];
             var tp0 = pSub(p2, p0), tp1 = pSub(p1, p0);
 
             if (!c.compute_base) {
-
+                c.compute_base = {
+                    x: this.cbase.compute_a_base_coord(p0.x, p1.x, p2.x) + this.cbase.compute_a_base_coord(p0.y, p1.y, p2.y),
+                    y: this.cbase.compute_b_base_coord(p0.x, p1.x, p2.x) + this.cbase.compute_b_base_coord(p0.y, p1.y, p2.y),
+                    z: this.cbase.compute_c_base_coord(p0.x, p1.x, p2.x) + this.cbase.compute_c_base_coord(p0.y, p1.y, p2.y),
+                    w: this.cbase.compute_d_base_coord(p0.x, p1.x, p2.x) + this.cbase.compute_d_base_coord(p0.y, p1.y, p2.y),
+                };
             }
 
             const computeBase = c.compute_base;
 
-            vec3 root_vec = vec3(0,0,0);
-
-            const int nRoots = solve_re_cubic_32_a(
+            var roots = poly_solve.cubi(
                     computeBase.x, 
                     computeBase.y,
                     computeBase.z 
@@ -646,47 +697,51 @@ var run = (function(edat) {
                         - 4.0 * pDot(p2, p),
                     computeBase.w 
                         - 4.0 * pDot(p1, p) 
-                        + 4.0 * pDot(p0, p),
-                    root_vec
+                        + 4.0 * pDot(p0, p)
             );
 
-            var roots = [0,0,0];
+            const nRoots = roots.length;
 
-            c_dist rd;
+            var rd = {};
             //rd.nExtT = 0;
 
             //check the roots
-            int j;
-            float t, t_i, alpha, beta, gamma, D, d_best, t_best, t_out;
-            vec2 d_vec, m;
+            var j;
+            var t, t_i, alpha, beta, gamma, D, d_best, t_best, t_out;
+            var d_vec, m;
 
             //TODO: issue related to these endpoint calculations and the sign
 
             //check endpoints
             //basically just computes the time for the end pionts based on a pseudo dist and the dist based on normal dist
-            vec2 ip = p0 - p, fp = c.p2 - p, d0 = bez.ddt(c, 0.0), d1 = bez.ddt(c, 1.0), 
-                ese0 = p1 - p0, ese1 = p2 - p1;
+            var ip = pSub(p0, p), fp = pSub(p2, p), d0 = bez.ddt(c, 0.0), d1 = bez.ddt(c, 1.0), 
+                ese0 = pSub(p1, p0), ese1 = pSub(p2, p1);
 
-            vec2 dpm = p1, dpn = p0;
+            //console.log(ip,fp,d0,d1,ese0,ese1);
+
+            var dpm = p1, dpn = p0;
     
             //t = 0
             //this works by just finding the perpendicular to a line segment going from p0 to p0  + derivative of curve at t = 0
             //if t < 0 then we know it is a pseudo distance, the exact value of t doesnt matter in this case rather it is just used as a sign
+            
+            var ldot = pDot(ese0, ese0);
+
             d_best = pDot(ip,ip);
-            t_out = -pDot(ip, ese0) / pDot(ese0, ese0);
+            t_out = -pDot(ip, ese0) / ldot;
             t_best = 0.0;
             d_vec = ip;
 
             //t = 1
             //same thing goes as previous but instead it's a curve / line segment defined from p2 - its derivative -> p2
             //this time checking for t > 1.0 since if it is greater than 1 than it is again a pseudo distance
-            float eDist = dot(fp, fp);
+            var eDist = pDot(fp, fp);
 
             if (eDist < d_best) {
                 d_best = eDist;
                 t_best = 1.0;
                 ese1 = p2 - p1;
-                t_out = dot(p - p1, ese1) / dot(ese1, ese1);
+                t_out = pDot(pSub(p, p1), ese1) / pDot(ese1, ese1);
                 d_vec = fp;
                 dpm = p2;
                 dpn = p1;
@@ -703,8 +758,10 @@ var run = (function(edat) {
                 alpha = t_i * t_i;
                 beta = 2.0 * t_i * t;
                 gamma = t * t;
-                m = alpha * p0 + beta * p1 + gamma * p2 - p;
-                D = dot(m,m);
+
+                //pAdd(pAdd(pScale(p0, alpha), pScale(p1, beta)), pScale(p2, gamma))
+                m = pSub(bez.p(c,t), p);
+                D = pDot(m,m);
 
                 if (D < d_best) {
                     d_best = D;
@@ -717,10 +774,10 @@ var run = (function(edat) {
             }
 
             //return computed distance
-            float s_dist = nz_sign(cross2(dpm - dpn, d_vec)) * sqrt(d_best);
+            var s_dist = Math.sqrt(d_best);
     
             rd.d = s_dist;
-            rd.t = t_out;
+            rd.t = t_best;
 
             return rd;
         }
@@ -731,8 +788,6 @@ var run = (function(edat) {
         this.coreH = h;
         this.w = Math.ceil(w / scl);
         this.h = Math.ceil(h / scl);
-
-        console.log('scl',scl);
 
         this.dat = new Uint32Array(this.w * this.h);
 
@@ -762,7 +817,7 @@ var run = (function(edat) {
                     x = 0;
                 }
                 
-                ctx.fillStyle = '#' + ((this.dat[i] >> 8) & 0xffffff).toString().padStart(6, "0");
+                ctx.fillStyle = '#' + ((this.dat[i] >> 8) & 0xffffff).toString(16).padStart(6, "0");
                 ctx.fillRect(x,y,cw,ch);
 
                 x += cw;
@@ -770,7 +825,7 @@ var run = (function(edat) {
         }
 
         this.iniDat = function(cu) {
-            var i, t, p, c;
+            var i, t, p, c, j;
 
             const res = 50, dlt = 1.0 / res;
 
@@ -780,7 +835,7 @@ var run = (function(edat) {
                 return x+y*w;
             }
 
-            console.log(this);
+            /*console.log(this);
 
             for (i = 0; i < cu.length; i++) {
                 c = cu[i];
@@ -800,6 +855,50 @@ var run = (function(edat) {
 
                     this.dat[ip] = 0xffffffff;
                 }
+            }*/
+
+            var dlen = this.dat.length;
+
+            var x = 0, y = 0, px, py;
+
+            console.log(scl);
+
+            for (i = 0; i < dlen; i++) {
+                if (i % this.w == 0 && i > 0) {
+                    x = 0;
+                    y++;
+                }
+
+                px = x * scl; py = y * scl;
+
+                if (cu.length == 0)
+                    this.dat[i] = 0x00000000;
+
+                var best = bez.pMinDist(cu[0], {x:px, y:py}), besti = 0, d;
+
+                for (j = 1; j < cu.length; j++) {
+                    d = bez.pMinDist(cu[j], {x:px, y:py});
+
+                    if (d.d < best.d) {
+                        best = d;
+                        besti = j;
+                    }
+                }   
+
+                var tcu =  cu[besti];
+
+                //console.log(best);
+
+                //console.log(tcu.color,this.dat[i]);
+
+                this.dat[i] = 
+                    (((~~tcu.colorComponent.r) & 0xff) << 24) | 
+                    (((~~tcu.colorComponent.g) & 0xff) << 16) |
+                    (((~~tcu.colorComponent.b) & 0xff) << 8) ;
+
+                console.log(tcu.color,this.dat[i]);
+
+                x++;
             }
         }
     }
