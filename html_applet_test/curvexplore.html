@@ -80,7 +80,7 @@ button:hover::after {
                         return 0;
                 },
                 quad: function(a,b,c) {
-                    if (a == 0)
+                    if (Math.abs(a) < 0.000001)
                         return this.lin(a,b,c);
 
                     const i = b*b - 4*a*c;
@@ -98,7 +98,7 @@ button:hover::after {
                     return [(-b+r) * i2a, (-b-r)*i2a];
                 },
                 cubi: function(a,b,c,d) {
-                    if (a == 0)
+                    if (Math.abs(a) < 0.000001)
                         return this.quad(b,c,d);
 
                     const ia = 1 / a;
@@ -145,7 +145,7 @@ button:hover::after {
             }
 
             //////////////////////////////////
-            var testDat = `
+            /*var testDat = `
             {
             "inf": {
                 "dim": {
@@ -172,7 +172,7 @@ button:hover::after {
                 }
             ]
             }
-            `;
+            `;*/
 
 const pointR = 3;
 const clickGrace = 2;
@@ -195,6 +195,7 @@ var curve = function(p0, p1, p2) {
         this.color = `rgb(${this.colorComponent.r}, ${this.colorComponent.g}, ${this.colorComponent.b})`;
         this.darkColor = `rgb(${this.colorComponent.r * 0.75}, ${this.colorComponent.g * 0.75}, ${this.colorComponent.b * 0.75})`;
     };
+    this.friends = [];
     this.buddy = null;
     this.draw = function(ctx, translate) {
         const lw = 1;
@@ -376,6 +377,17 @@ var run = (function(edat) {
                 if (!c) continue;
 
                 c.draw(ctx, t);
+
+                for (var f of c.friends) {
+                    var cf = cu[f];
+
+                    ctx.strokeStyle = '#999';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(c.p[1].x * t.xs + t.x, c.p[1].y * t.ys + t.y);
+                    ctx.lineTo(cf.p[1].x * t.xs + t.x, cf.p[1].y * t.ys + t.y);
+                    ctx.stroke();
+                }
             }
         },
         all: function(t) {
@@ -394,6 +406,10 @@ var run = (function(edat) {
 
     var cMag = function (cc, p0, p1) {
                 return Math.sqrt((cc.p[p0].x - cc.p[p1].x) ** 2 + (cc.p[p0].y - cc.p[p1].y) ** 2);
+            }
+
+            var pMag = function(p) {
+                return Math.sqrt(pDot(p,p));
             }
 
             var pDot = function(p0, p1) {
@@ -418,6 +434,17 @@ var run = (function(edat) {
                 return {
                     x: p.x * s,
                     y: p.y * s
+                };
+            }
+
+            var pCross = function(a, b) {
+                return (a.x * b.y - a.y * b.x);
+            }
+
+            var pDiv = function(a,b) {
+                return {
+                    x: a.x / b.x,
+                    y: a.y / b.y
                 };
             }
 
@@ -478,6 +505,9 @@ var run = (function(edat) {
         var amouse = {x:(mouse.x - ctrans.x)  / ctrans.xs, y:(mouse.y - ctrans.y)  / ctrans.ys};
 
         var md = bez.pMinDist(cu[0], amouse);
+
+        console.log(md.rr);
+
         var bestC = cu[0];
 
         for (let i = 0; i < cu.length; i++) {
@@ -747,6 +777,27 @@ var run = (function(edat) {
                 dpn = p1;
             }
 
+            const s_epsil = 0.0001;
+
+            if (Math.abs(d0.x - d1.x) <= 0.01 && Math.abs(d0.y - d1.y) <= 0.01) {
+                var dir = d0, imag = 1.0 / pMag(dir);
+                dir.x *= imag; dir.y *= imag;
+
+                var proj = pAdd(p0, pScale(dir, pDot(pSub(p, p0), dir)));
+                var dd = pMag(pSub(p,proj));
+                var tau = pMag(pSub(proj,p0)) / pMag(pSub(p2,p0));
+                
+                if (dd < d_best && tau > 0.0 && tau < 1.0 && pDot(dir, pSub(proj, p0)) > 0.0) {
+                    rd.d = dd;
+                    rd.t = tau;
+                } else {
+                    rd.d = Math.sqrt(d_best);
+                    rd.t = t_best;
+                }
+
+                return rd;
+            }
+
             for (j = 0; j < nRoots; j++) {
                 t = roots[j];
 
@@ -778,6 +829,8 @@ var run = (function(edat) {
     
             rd.d = s_dist;
             rd.t = t_best;
+            rd.rr = computeBase;
+            rd.roo = roots;
 
             return rd;
         }
@@ -874,12 +927,21 @@ var run = (function(edat) {
                 if (cu.length == 0)
                     this.dat[i] = 0x00000000;
 
-                var best = bez.pMinDist(cu[0], {x:px, y:py}), besti = 0, d;
+                p = {x:px, y:py}
+
+                var best = bez.pMinDist(cu[0], p), besti = 0, d;
 
                 for (j = 1; j < cu.length; j++) {
-                    d = bez.pMinDist(cu[j], {x:px, y:py});
+                    d = bez.pMinDist(cu[j], p);
 
-                    if (d.d < best.d) {
+                    if (Math.abs(d.d-best.d) <= 0.001) {
+                        var L  = pSub(p, bez.p(cu[j], d.t)), R  = bez.ddt(cu[j], d.t),
+                            Lb = pSub(p, bez.p(cu[besti], best.t)), Rb = bez.ddt(cu[besti], best.t);
+                        if (Math.abs(pCross(L, R) / (pMag(L) * pMag(R))) > Math.abs(pCross(Lb, Rb) / (pMag(Lb) * pMag(Rb)))) {
+                            best = d;
+                            besti = j;
+                        }
+                    } else if (d.d < best.d) {
                         best = d;
                         besti = j;
                     }
@@ -887,16 +949,53 @@ var run = (function(edat) {
 
                 var tcu =  cu[besti];
 
-                //console.log(best);
-
-                //console.log(tcu.color,this.dat[i]);
-
                 this.dat[i] = 
-                    (((~~tcu.colorComponent.r) & 0xff) << 24) | 
-                    (((~~tcu.colorComponent.g) & 0xff) << 16) |
-                    (((~~tcu.colorComponent.b) & 0xff) << 8) ;
+                    ((besti & 0xffff) << 16) |
+                    ((~~(best.t * 255.0)) << 8);
 
-                console.log(tcu.color,this.dat[i]);
+                //find curve friend stuff
+                var pCheck = [];
+
+                if (x > 0) pCheck.push(i-1);
+                if (y > 0) pCheck.push(i-this.w);
+                if (x > 0 && y > 0) pCheck.push(i-this.w-1);
+
+                var dm0 = bez.ddt(tcu, 0.0), dm2 = bez.ddt(tcu, 1.0),
+                    gm0 = 1.0 / pMag(dm0),   gm2 = 1.0 / pMag(dm2);
+
+                for (var k of pCheck) {
+                    if (k < 0)
+                        continue;
+
+                    var id = (this.dat[k] >> 16) & 0xffff;
+
+                    //curve friends found :D
+                    if (id != besti) {
+                        var fc = cu[id];
+                        if (!fc) continue;
+
+                        var df0 = bez.ddt(fc, 0), df2 = bez.ddt(fc, 1),
+                            gf0 = 1.0 / pMag(df0), gf2 = 1.0 / pMag(df2);
+
+                        var s0 = Math.abs((Math.abs(pDot(df0, dm2) * gf0 * gm2) - 1)) < 0.01, s1 = Math.abs((Math.abs(pDot(df2, dm0) * gf2 * gm0) - 1)) < 0.01;
+
+                        if (
+                            ((s0 && s1) || 
+                            ((s0 || s1) && Math.abs(id - besti) > 1))
+                        ) {
+                            const tscl = 1.0 / 255.0;
+                            var t0 = best.t, t1 = ((this.dat[k] >> 8) & 0xff) * tscl;
+
+                            const fdat = {
+                                id: id,
+                                w: pMag(pSub(bez.p(tcu, t0), bez.p(fc, t1)))
+                            };
+
+                            cu[besti].friends.push(fdat);
+                            cu[id].friends.push(fdat);
+                        }
+                    }
+                }
 
                 x++;
             }
@@ -937,14 +1036,12 @@ var run = (function(edat) {
                 }
             }
         },
-        bleedMap: function(cuv) {
+        fcFriendBleedMap: function(cuv) {
             var c,i, l = Infinity;
 
             for (i = 0; i < cuv.length; i++) {
                 c = cuv[i];
                 var xx = bez.xMax(c), xm = bez.xMin(c), yx = bez.yMax(c), ym = bez.yMin(c);
-
-                console.log(xx,xm,yx,ym);
 
                 var w = xx - xm, h = yx - ym;
 
@@ -956,7 +1053,7 @@ var run = (function(edat) {
                 return;
             }
 
-            console.log('llll',l);
+            l *= 0.75;
 
             var bmap = new bleedMap(zoomBox.tr[0] - zoomBox.tl[0], zoomBox.tl[1] - zoomBox.bl[1], l);
 
@@ -964,13 +1061,13 @@ var run = (function(edat) {
             bmap.render(can,ctx,true);
         },
         snapShape: function() {
-
+            
         }
     };
 
     render.all(ctrans);
 
-    ContourCorrect.bleedMap(cu);
+    ContourCorrect.fcFriendsBleedMap(cu);
 
     document.getElementById('controls').style.display = 'block';
     document.getElementById('g').style.display = 'none';

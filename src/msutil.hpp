@@ -382,10 +382,13 @@ constexpr inline static IntFormat __getOSEndian() {
     return ((*(&v)) == 1) ? IntFormat_LittleEndian : IntFormat_BigEndian;
 }
 
-static void jumpOffABridge() {
-    //volatile int* C4 = 0x0000000;
-    //*C4 = NULL; //crash program :3
+//incase shit goes so bad you need to
+//crash the program
+static void selfDestruct() {
+    volatile int* c4 = 0x0000000;
+    *c4 = NULL; //crash program :D
 }
+
 
 #define EXTRACT_BYTE_FLAG(flag, select) (((flag) >> (select)) & 1ULL)
 
@@ -566,4 +569,9 @@ static inline void mu_strPrint(char *str, size_t len, bool endl = true) {
 
     if (endl)
         std::cout << std::endl;
+}
+
+static void jumpOffABridge() {
+    //volatile int* C4 = 0x0000000;
+    //*C4 = NULL; //crash program :3
 }
