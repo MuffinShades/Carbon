@@ -48,7 +48,7 @@ Cubic solver functions
 const float one_third = 1.0 / 3.0;
 const float i9 = 1.0 / 9.0, i54 = 1.0 / 54.0;
 const float mu_pi = 3.1415926;
-const float mu_epsil = 0.00001;
+const float mu_epsil = 0.0001;
 
 int solve_linear_32(float a, float b, out vec3 roots) {
     roots.x = -b/a;
@@ -113,7 +113,7 @@ Compute the stuff here
 */
 void main() {
     const float boldness = 25.0;
-    const float blurr = 0.17;
+    const float blurr = 0.20;
 
     int i, j, count = 0;
 
@@ -139,6 +139,7 @@ void main() {
     }
 
     vec2 rpos = vec2(floor(poss.x / delta.x) * delta.x, floor(poss.y / delta.y) * delta.y);
+    rpos = poss;
 
     vec2 p0,p1,p2,posf;
 
@@ -251,10 +252,6 @@ void main() {
     for (i = 0; i < offsets.length(); i++) {
         c += counts[i] % 2;
     }
-
-    //int c = (counts[0] % 2) + (counts[1] % 2) + (counts[2] % 2) + 
-    //        (counts[3] % 2) + (counts[4] % 2) + (counts[5] % 2) + 
-    //        (counts[6] % 2) + (counts[7] % 2) + (counts[8] % 2);
 
     float luma_scale = min(c / boldness, 1.0);
 

@@ -22,6 +22,7 @@ UIInst *createUIInst(Window *win) {
 
     inst->output_w = win->w;
     inst->output_h = win->h;
+    inst->g->Resize(inst->output_w, inst->output_h);
 
     //load inst's bg
     inst->bgObj.ini();

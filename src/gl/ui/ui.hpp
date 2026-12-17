@@ -40,6 +40,8 @@ struct UIColor {
         RGB1,
         RGBA1
     } color_mode = RGBA255;
+
+    vec4 vecColor();
 };
 
 struct UIEvent {
@@ -147,6 +149,39 @@ public:
     friend class UI;
     friend class UILayout;
     friend class UIWin;
+};
+
+class UIStyle {
+public:
+    UIDimension padding;
+    struct {
+        USpec width;
+        USpec height;
+    } maxSize;
+    struct {
+        USpec width;
+        USpec height;
+    } minSize;
+    struct {
+        USpec width;
+        USpec height;
+    } idealSize;
+    UIDimension interMargin;
+    f32 opacity = 1.0f;
+};
+
+struct UIGradientStop {
+    UIColor color;
+    USpec p;
+};
+
+class UIGradient {
+public:
+    UIGradient() {}
+    UIGradientStop *stops = nullptr;
+    size_t nStops = 0;
+    static void makeGradient();
+    void destroy();
 };
 
 #include "../../groupmem.hpp"

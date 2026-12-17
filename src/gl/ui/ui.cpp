@@ -1,6 +1,17 @@
 #include "ui.hpp"
 #include "../geometry/rect.hpp"
 
+vec4 UIColor::vecColor() {
+    vec4 v;
+
+    v.x = this->r;
+    v.y = this->g;
+    v.z = this->b;
+    v.w = this->a;
+
+    return v;
+}
+
 i32 UIObject::next_ui_age = 0;
 
 RenderState *UIObject::def_object_rs = nullptr;

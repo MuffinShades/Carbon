@@ -10,6 +10,7 @@
 #include <vector>
 
 #define MSFL_TTFRENDER_DEBUG
+#define MSFLFONT_LITE
 
 #define MSDF_ACCEL_SHADER_PATH_VERT "../../src/msdf_gl_accel_vert.glsl"
 #define MSDF_ACCEL_SHADER_PATH_FRAG "../../src/msdf_gl_accel.glsl"
@@ -173,10 +174,9 @@ void DeleteMsdfGPUContext(MsdfGpuContext * ctx) {
     if (!ctx)
         return;
 
-    delete[] ctx;
+    delete ctx;
     ctx = nullptr;
 }
-
 
 Point pLerp(Point p0, Point p1, float t) {
     return {
@@ -204,6 +204,7 @@ Point bezier4(Point p0, Point p1, Point p2, Point p3, float t) {
 
 #include <cassert>
 
+#ifndef MSFLFONT_LITE
 Point bezier(std::vector<Point> points, float t) {
     assert(points.size() >= 3);
     std::vector<Point>* i = new std::vector<Point>();
@@ -226,6 +227,7 @@ Point bezier(std::vector<Point> points, float t) {
     delete tg, i;
     return r;
 };
+#endif
 
 Point ScalePoint(Point p, float s) {
     return {
@@ -234,6 +236,8 @@ Point ScalePoint(Point p, float s) {
     };
 }
 
+#ifndef MSFLFONT_LITE
+#ifdef MSFLFONT_LEGACY_BMP
 void DrawPoint(BitmapGraphics* g, float x, float y) {
     float xf = floor(x), xc = ceil(x),
         yf = floor(y), yc = ceil(y);
@@ -254,53 +258,15 @@ void DrawPoint(BitmapGraphics* g, float x, float y) {
     g->SetColor(cIx, cIx, cIx, 255);
     g->DrawPixel(x, y);
 }
+#endif
+#endif
 
-constexpr float epsilon = 0.0001f;
-constexpr float invEpsilon = 1.0f / epsilon;
-#define EPSILIZE(v) (floor((v)*invEpsilon)*epsilon)
-
-struct f_roots {
-    float r0 = 0.0f, r1 = 0.0f;
-    i32 nRoots = 0;
-};
-
-/**
- *
- * getRoots
- *
- * returns the number of roots a
- * quadratic function has and their
- * values
- *
- */
-f_roots getRoots(float a, float b, float c) {
-    if (EPSILIZE(a) == 0.0f)
-        return {
-            .nRoots = 0
-    };
-    float root = EPSILIZE(
-        (b * b) - (4.0f * a * c)
-    ), ida = 1.0f / (2.0f * a);
-    if (root < 0.0f)
-        return {
-            .nRoots = 0
-    };
-    root = EPSILIZE(sqrtf(root));
-    if (root != 0.0f)
-        return {
-            .r0 = (-b + root) * ida,
-            .r1 = (-b - root) * ida,
-            .nRoots = 2
-    };
-    else
-        return {
-            .r0 = (-b + root) * ida,
-            .nRoots = 1
-    };
-}
+constexpr f32 epsilon = 0.0001f;
+constexpr f32 invEpsilon = 1.0f / epsilon;
+#define EPSILIZE(v) (floorf((v)*invEpsilon)*epsilon)
 
 //verifys a given root is a valid intersection
-bool _vRoot(float r, Point p0, Point p1, Point p2, Point e) {
+bool _vRoot(f32 r, Point p0, Point p1, Point p2, Point e) {
     return r >= 0.0f && r <= 1.0f && bezier3(p0, p1, p2, r).x > e.x;
 };
 
@@ -323,19 +289,19 @@ i32 intersectsCurve(Point p0, Point p1, Point p2, Point e) {
     p1.y -= e.y;
     p2.y -= e.y;
 
-    const float a = (p0.y - 2 * p1.y) + p2.y, b = 2 * p1.y - 2 * p0.y, c = p0.y;
+    const f32 a = (p0.y - 2 * p1.y) + p2.y, b = 2 * p1.y - 2 * p0.y, c = p0.y;
 
-    f_roots _roots = getRoots(a, b, c);
+    f32 roots[2];
+    i32 nRoots = solve_re_quadratic_32(a, b, c, roots);
 
-    if (_roots.nRoots <= 0) return 0; //no roots so no intersection
+    if (nRoots <= 0) return 0; //no roots so no intersection
 
     //check le roots
-    i32 nRoots = 0;
+    i32 nEpsilRoot = 0;
+    if (_vRoot(roots[0], p0, p1, p2, e)) nEpsilRoot++;
+    if (nRoots > 1 && _vRoot(roots[1], p0, p1, p2, e)) nEpsilRoot++;
 
-    if (_vRoot(_roots.r0, p0, p1, p2, e)) nRoots++;
-    if (_roots.nRoots > 1 && _vRoot(_roots.r1, p0, p1, p2, e)) nRoots++;
-
-    return nRoots;
+    return nEpsilRoot;
 }
 
 struct simple_connection {
@@ -402,9 +368,10 @@ gPData cleanGlyphPoints(Glyph& tGlyph) {
                 tGlyph.modifiedContourEnds[c]++; //adjust the conture end since a contour end point is being added
 
             currentContour++;
-#ifdef MSFL_TTFRENDER_DEBUG
-            //std::cout << "Finished Contour: " << currentContour << " / " << tGlyph.nContours << std::endl;
-#endif
+
+            #ifdef MSFL_TTFRENDER_DEBUG
+                //std::cout << "Finished Contour: " << currentContour << " / " << tGlyph.nContours << std::endl;
+            #endif
             continue;
         }
 
@@ -426,20 +393,7 @@ gPData cleanGlyphPoints(Glyph& tGlyph) {
     return res;
 }
 
-/**
- *
- * ttfRender::RenderGlyphToBitmap
- *
- * renders a given ttfGlyph to a bitmap with
- * the r, g, b, a values being multipliers to
- * whatever given color you want to render the
- * text as
- *
- */
-i32 ttfRender::RenderGlyphToBitmap(Glyph tGlyph, Bitmap* bmp, float scale) {
-    return 0;
-}
-
+//point operations
 f32 pointCross(Point a, Point b) {
     return a.x * b.y - a.y * b.x; 
 }
@@ -468,6 +422,7 @@ f32 pointVecBetweenTheta(Point a, Point b) {
     return (a.x * b.x + a.y * b.y) / (sqrtf(a.x * a.x + a.y * a.y) * sqrtf(b.x * b.x + b.y * b.y));
 }
 
+//curves
 struct CurveBounds {
     Point center;
     f32 r = -1;
@@ -559,6 +514,20 @@ const Point dBdt3(Point p0, Point p1, Point p2, f32 t) {
     };
 }
 
+const inline PDistInfo bezier3_point_dist(BCurve b, Point p, f32 t) {
+    PDistInfo inf = {
+        .dx = ((1.0f - t) * (1.0f - t) * b.p[0].x + 2.0f * (1.0f - t) * t * b.p[1].x + t * t * b.p[2].x) - p.x,
+        .dy = ((1.0f - t) * (1.0f - t) * b.p[0].y + 2.0f * (1.0f - t) * t * b.p[1].y + t * t * b.p[2].y) - p.y,
+        .t = t,
+        .curve = b,
+        .p = p
+    };
+    
+    inf.d = inf.dx*inf.dx + inf.dy*inf.dy;
+
+    return inf;
+}
+
 const f32 compute_a_base_coord(f32 v0, f32 v1, f32 v2) {
     return 4.0f*v0*v0-16.0f*v0*v1+8.0f*v0*v2+16.0f*v1*v1-16.0f*v1*v2+4.0f*v2*v2;
 }
@@ -575,272 +544,11 @@ const f32 compute_d_base_coord(f32 v0, f32 v1, f32 v2) {
     return -4.0f*v0*v0 + 4.0f*v0*v1;
 }
 
-const inline PDistInfo bezier3_point_dist(BCurve b, Point p, f32 t) {
-    PDistInfo inf = {
-        .dx = ((1.0f - t) * (1.0f - t) * b.p[0].x + 2.0f * (1.0f - t) * t * b.p[1].x + t * t * b.p[2].x) - p.x,
-        .dy = ((1.0f - t) * (1.0f - t) * b.p[0].y + 2.0f * (1.0f - t) * t * b.p[1].y + t * t * b.p[2].y) - p.y,
-        .t = t,
-        .curve = b,
-        .p = p
-    };
-    
-    inf.d = inf.dx*inf.dx + inf.dy*inf.dy;
-
-    return inf;
-}
-
 //TODO: optimize this function for straight edges (see master thesis)
+//TODO: observe what Fancy point signed distance did in the legacy code
 PDistInfo EdgePointSignedDist(Point p, Edge& e, i32 maxCurvesTest = -1) {
-    if (!e.curves || e.nCurves == 0) return {.d=INFINITY};
-
-    PDistInfo d = {
-        .d = INFINITY
-    };
-
-    Point refPoint;
-
-    i32 c,i;
-
-    f32 roots[3] = {0,0,0};
-    f32 *root_pass = roots + 2;
-
-    Point p0,p1,p2;
-    f32 a = -1.0f,b = -1.0f,f = -1.0f,g = -1.0f;
-    f32 alpha,beta,gamma,t2,t2_i;
-    f64 dx,dy,_D;
-
-    f64 dx_best,dy_best,t_best,t_out,d_best = INFINITY;
-    i32 best_c = -1;
-
-    size_t _NC = e.nCurves;
-
-    if (maxCurvesTest > 0) _NC = mu_min(_NC, maxCurvesTest);
-
-    for (c = 0; c < _NC; c++) {
-        BCurve* tCurve = e.curves + c;
-
-        p0 = tCurve->p[0]; p1 = tCurve->p[1]; p2 = tCurve->p[2];
-
-        if (!tCurve->solve_inf.good) {
-            tCurve->solve_inf.a_base = compute_a_base_coord(p0.x, p1.x, p2.x) + compute_a_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.b_base = compute_b_base_coord(p0.x, p1.x, p2.x) + compute_b_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.c_base = compute_c_base_coord(p0.x, p1.x, p2.x) + compute_c_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.d_base = compute_d_base_coord(p0.x, p1.x, p2.x) + compute_d_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.good = true;
-        }
-
-        //when solving the min dist / roots --> optimize to use solve_re_cubic_32_b or solve_re_cubic_64_b
-
-        const i32 nRoots = solve_re_cubic_32_a(
-            a = (tCurve->solve_inf.a_base), 
-            b = (tCurve->solve_inf.b_base),
-            f = (tCurve->solve_inf.c_base 
-                - 4.0f * (p0.y*p.y + p0.x*p.x)
-                + 8.0f * (p1.y*p.y + p1.x*p.x)
-                - 4.0f * (p2.y*p.y + p2.x*p.x)),
-            g = (tCurve->solve_inf.d_base - 4.0f * (p1.y*p.y + p1.x*p.x) + 4.0f * (p0.y*p.y + p0.x*p.x)),
-            root_pass
-        );
-
-        if (a != a || b != b || f != f || g != g) { 
-            std::cout << "---------------------\nnan dbg: " << "\n";
-            std::cout << a << " " << b << " " << f << " " << g << "\n";
-            std::cout << p0.x << " " << p0.y << " | " << p1.x << " " << p1.y << " | " << p2.x << " " << p2.y << "\n";
-            std::cout << tCurve->solve_inf.a_base << " " << tCurve->solve_inf.b_base << " " << tCurve->solve_inf.c_base << " " << tCurve->solve_inf.d_base << "|" << p.x << " " << p.y << "\n--------------\n";
-        }
-
-        const Point ip = pointSub(p0, p), fp = pointSub(p2, p), d0 = dBdt3(p0, p1, p2, 0.0f), d1 = dBdt3(p0, p1, p2, 1.0f), 
-              ese0 = pointSub(d0, p0), ese1 = pointSub(p2, d1);
-
-        //t = 0
-        d_best = pointDot(ip, ip);
-        t_best = 0.0f;
-        t_out = -pointDot(ip, ese0) / pointDot(ese0, ese0);
-        dx_best = ip.x; dy_best = ip.y;
-
-        //t = 1
-        f32 eDist = pointDot(fp, fp);
-
-        if (eDist < d_best) {
-            d_best = eDist;
-            t_best = 1.0;
-            t_out = pointDot(fp, ese1) / pointDot(ese1, ese1);
-            dx_best = fp.x;
-            dy_best = fp.y;
-        }
-
-        for (i = 0; i < nRoots; i++) {
-            t2 = roots[i];
-
-            if (t2 < 0.0f || t2 > 1.0f) continue;
-
-            t2_i = 1.0f - t2;
-            alpha = t2_i * t2_i;
-            beta = 2.0f * t2_i * t2;
-            gamma = t2 * t2;
-
-            dx = (alpha * p0.x + beta * p1.x + gamma * p2.x) - p.x;
-            dy = (alpha * p0.y + beta * p1.y + gamma * p2.y) - p.y;
-            _D = dx*dx + dy*dy;
-            
-            if (_D < d_best) {
-                dx_best = dx;
-                dy_best = dy;
-                best_c = c;
-                t_best = (t_out = t2);
-                d_best = _D;
-            }
-        }
-    }
-
-    if (_NC == 0 || best_c == -1) {
-        return {
-            .d = INFINITY
-        };
-    }
-
-    const BCurve bestCurve = e.curves[best_c];
-
-    d.dx = dx_best;
-    d.dy = dy_best;
-    d.t = t_out;
-    d.p = p;
-    d.curve = bestCurve;
-
-    //compute the signed distance
-    d.d = mu_sign(pointCross(
-        dBdt3(bestCurve.p[0],bestCurve.p[1],bestCurve.p[2], t_best),
-        {(f32) dx_best, (f32) dy_best}
-    )) * sqrtf(d_best);
-
-    return d;
-}
-
-PDistInfo FancyEdgePointSignedDist(Point p, Edge& e, f32 r) {
-    if (!e.curves || e.nCurves == 0) return {.d=INFINITY};
-
-    //constexpr size_t nCheckSteps = 256;
-    //constexpr f64 dt = 1.0f / (f32) nCheckSteps;
-
-    PDistInfo d = {
-        .d = INFINITY
-    };
-
-    Point refPoint;
-
-    i32 c,i;
-
-    f32 roots[5] = {0,1,0,0,0};
-    f32 *root_pass = roots + 2;
-
-    Point p0,p1,p2;
-    f32 a = -1.0f,b = -1.0f,f = -1.0f,g = -1.0f;
-    f32 alpha,beta,gamma,t2,t2_i;
-    f64 dx,dy,_D;
-
-    f64 dx_best,dy_best,t_best,d_best = INFINITY;
-    i32 best_c = -1;
-
-    f32 test_r1, test_r2, test_diff = INFINITY;
-
-    const size_t _NC = e.nCurves;
-
-    f32 dbx,dby;
-
-    for (c = 0; c < _NC; c++) {
-        BCurve* tCurve = e.curves + c;
-
-        dbx = p.x - tCurve->bounds.center.x;
-        dby = p.y - tCurve->bounds.center.y;
-
-        if (r > 0 &&
-            (test_r1 = ((dbx * dbx + dby * dby))) 
-            > (test_r2=((r + tCurve->bounds.r) * (r + tCurve->bounds.r)))
-        ) {
-            if (test_r1 - test_r2 < test_diff)
-                test_diff = test_r1 - test_r2;
-
-            continue;
-        }
-
-        p0 = tCurve->p[0]; p1 = tCurve->p[1]; p2 = tCurve->p[2];
-
-        if (!tCurve->solve_inf.good) {
-            //TODO: compute the a_base, b_base, and c_base
-            // (bases are the terms computed on desmos that dont include the ref points)
-            // these terms are grabbed from function I
-            tCurve->solve_inf.a_base = compute_a_base_coord(p0.x, p1.x, p2.x) + compute_a_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.b_base = compute_b_base_coord(p0.x, p1.x, p2.x) + compute_b_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.c_base = compute_c_base_coord(p0.x, p1.x, p2.x) + compute_c_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.d_base = compute_d_base_coord(p0.x, p1.x, p2.x) + compute_d_base_coord(p0.y, p1.y, p2.y);
-            tCurve->solve_inf.good = true;
-        }
-
-        //when solving the min dist / roots --> optimize to use solve_re_cubic_32_b or solve_re_cubic_64_b
-
-        const i32 nRoots = solve_re_cubic_32_a(
-            a = (tCurve->solve_inf.a_base), 
-            b = (tCurve->solve_inf.b_base),
-            f = (tCurve->solve_inf.c_base 
-                - 4.0f * (p0.y*p.y + p0.x*p.x)
-                + 8.0f * (p1.y*p.y + p1.x*p.x)
-                - 4.0f * (p2.y*p.y + p2.x*p.x)),
-            g = (tCurve->solve_inf.d_base - 4.0f * (p1.y*p.y + p1.x*p.x) + 4.0f * (p0.y*p.y + p0.x*p.x)),
-            root_pass
-        );
-
-        if (a != a || b != b || f != f || g != g) { 
-            std::cout << "---------------------\nnan dbg: " << "\n";
-            std::cout << a << " " << b << " " << f << " " << g << "\n";
-            std::cout << p0.x << " " << p0.y << " | " << p1.x << " " << p1.y << " | " << p2.x << " " << p2.y << "\n";
-            std::cout << tCurve->solve_inf.a_base << " " << tCurve->solve_inf.b_base << " " << tCurve->solve_inf.c_base << " " << tCurve->solve_inf.d_base << "|" << p.x << " " << p.y << "\n--------------\n";
-        }
-
-        for (i = 2; i < nRoots+2; i++) {
-            t2 = (roots[i] > 1.0f) + (roots[i] >= 0.0f && roots[i] <= 1.0f) * roots[i];
-
-            t2_i = 1.0f - t2;
-            alpha = t2_i * t2_i;
-            beta = 2.0f * t2_i * t2;
-            gamma = t2 * t2;
-
-            dx = (alpha * p0.x + beta * p1.x + gamma * p2.x) - p.x;
-            dy = (alpha * p0.y + beta * p1.y + gamma * p2.y) - p.y;
-            _D = dx*dx + dy*dy;
-
-            //std::cout << _D << "\n";
-            
-            if (_D < d_best) {
-                dx_best = dx;
-                dy_best = dy;
-                best_c = c;
-                t_best = t2;
-                d_best = _D;
-            }
-        }
-    }
-
-    if (_NC == 0 || best_c == -1) {
-        return {
-            .d = INFINITY
-        };
-    }
-
-    const BCurve bestCurve = e.curves[best_c];
-
-    d.dx = dx_best;
-    d.dy = dy_best;
-    d.t = t_best;
-    d.p = p;
-    d.curve = bestCurve;
-
-    //compute the signed distance
-    d.d = mu_sign(pointCross(
-        dBdt3(bestCurve.p[0],bestCurve.p[1],bestCurve.p[2],t_best),
-        {(f32) dx_best, (f32) dy_best}
-    )) * sqrtf(d_best);
-
-    return d;
+    //TODO: reimplement based on gpu
+    return {};
 }
 
 struct PDistInf_Lite {
@@ -1209,6 +917,7 @@ void ConvertToPseudoDist(PDistInf_Lite& d, Point p, MsdfCurve c) {
         Point p1 = pointAdd(c.p[0], dr);
         Point p0 = c.p[0];
         Point e = pointSub(p1, p0);
+
         f32 em = pointDot(e,e), t = -pointDot(pointSub(p, p0), e) / em;
         
         if (t < 0.0f) {
@@ -2368,9 +2077,6 @@ i32 render_positioned_msdf(Glyph& tGlyph, Bitmap* map, const i32 regionX, const 
 
                 d = CurvePointSignedDist(p, ccurve);
 
-                //d = FancyCurvePointSignedDist(p, g_ctx.curves[i], testRadius);
-                //d = EdgePointSignedDist(p,e);
-
                 if (d.d == INFINITY)
                     continue;
 
@@ -3456,11 +3162,6 @@ i32 _glyphCmp(Glyph a, Glyph b) {
 
 //
 FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange range, sdf_dim first_char_size, bool accel) {
-    //constants
-    constexpr f32 padding_per_32 = 1.0f;
-    constexpr f32 inter_glyph_padding = 1.0f;
-    constexpr f32 padding = 0.1f;
-    
     //param checks and shit
     FontInst font = {
         .range = range
@@ -3551,22 +3252,34 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
     maybe make this a seperate function that's inline
 
     */
+    //padding constants
+    struct msdf_padd {
+        f32 inter_glyph_padding;
+        f32 padding;
+    };
+
+    const msdf_padd msdf_img_padding = {
+        .inter_glyph_padding = 1.0f,
+        .padding = 0.1f
+    };
+
     struct SpriteRegion {
         i32 x = 0, y = 0, w = -1, h = -1, age = 0; //-1 for w and height is treated as infinity
     };
 
     SpriteRegion Rn;
-    i32 i = 0, j = -1;
     u32 sheet_w = 1, sheet_h = 1;
+    const f32 ig_pad_2 = msdf_img_padding.inter_glyph_padding * 2.0f;
 
-    const f32 ig_pad_2 = inter_glyph_padding * 2.0f;
-
-    //create the sprite sheet position mapping things
-    CharSpritePos *c_pos = new CharSpritePos[glyphs.nGlyphs];
     std::vector<SpriteRegion> rgn_stack = {{
         .x = 0, .y = 0,
         .w = -1, .h = -1
     }}; //add the first "infinite" region
+
+    //create the sprite sheet position mapping things
+    CharSpritePos *c_pos = new CharSpritePos[glyphs.nGlyphs];
+
+    i32 i = 0, j = -1;
 
     //genereate the sprite sheet layout
     while (i < glyphs.nGlyphs) {
@@ -3592,7 +3305,8 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
         const size_t nRegions = rgn_stack.size();
 
         //compute msdf dim
-        i32 gw = ((g.xMax - g.xMin) * (1.0f + padding * 2.0f)) * scale, gh = ((g.yMax - g.yMin ) * (1.0f + padding * 2.0f)) * scale;
+        i32 gw = ((g.xMax - g.xMin)  * (1.0f + msdf_img_padding.padding * 2.0f)) * scale, 
+            gh = ((g.yMax - g.yMin ) * (1.0f + msdf_img_padding.padding * 2.0f)) * scale;
 
         for (j = 0; j < nRegions; j++) {
             Rn = rgn_stack[j];
@@ -3635,8 +3349,8 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
         }
 
         c_pos[i] = {
-            .x = (u32) (target_rgn.x + inter_glyph_padding),
-            .y = (u32) (target_rgn.y + inter_glyph_padding),
+            .x = (u32) (target_rgn.x + msdf_img_padding.inter_glyph_padding),
+            .y = (u32) (target_rgn.y + msdf_img_padding.inter_glyph_padding),
             .w = (u32) (fit_rotated ? gh : gw),
             .h = (u32) (fit_rotated ? gw : gh),
             .rotate_90 = fit_rotated
@@ -3682,6 +3396,7 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
     //note / OPTIMIZATION: can combine with above function but for cleanliness puposes these are separated
     //the only caviate is that the first if-statement in the while loop will cause issue since the block
     //of code the proceeds this comment but execute for all glyphs and not select glyphs
+    
     //add character info
     for (i = 0; i < font.ad_inf.ngdata; i++) {
         Glyph g = gly[i];
@@ -3695,8 +3410,6 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
         ochar.dim.hw_ratio = ((f32) ochar.dim.h) / ((f32) ochar.dim.w);
         ochar.hmetrics = g.h_inf;
         ochar.val = g.char_id;
-        
-        //ochar.nParts = 
         ochar.nParts = g.compound ? g.compound_inf.nGlyphParts : 0;
 
         if (ochar.nParts > 0) {
@@ -3722,7 +3435,7 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
             font.gdata = gd;
         }
 
-        memcpy(font.gdata+gInsert, &ochar, sizeof(Character));
+        in_memcpy(font.gdata+gInsert, &ochar, sizeof(Character));
         (*(gly+i)).arb_char_idx = gInsert;
 
         //populate the translation maps
@@ -3731,7 +3444,6 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
     }
 
     //generate the spritesheet
-
     CharSpritePos r_pos;
 
     MsdfGpuContext *a_ctx = nullptr;
@@ -3741,7 +3453,7 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
         a_ctx->trace.font_src = src;
         font.msdf_dat.dim.w = a_ctx->fb.w;
         font.msdf_dat.dim.h = a_ctx->fb.h;
-        render_multi_positioned_msdf_gpu_accel(gly, c_pos, &font, glyphs.nGlyphs, a_ctx, padding);
+        render_multi_positioned_msdf_gpu_accel(gly, c_pos, &font, glyphs.nGlyphs, a_ctx, msdf_img_padding.padding);
     } else {
         font.msdf_dat.mode = MsdfMode::Bitmap;
         Bitmap *sheet = new Bitmap;
@@ -3758,9 +3470,7 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
             Glyph glf = gly[i];
 
             r_pos = c_pos[i];
-
-            //add spritesheet location for compound glyph parts since they depend on already being computed
-
+            
             if (r_pos.w <= 0 || r_pos.h <= 0)
                 continue;
 
@@ -3770,7 +3480,7 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
                 glf, 
                 sheet, 
                 r_pos.x, r_pos.y, r_pos.w, r_pos.h, 
-                padding, padding, padding, padding
+                msdf_img_padding.padding, msdf_img_padding.padding, msdf_img_padding.padding, msdf_img_padding.padding
             );
         }
     }
@@ -3781,8 +3491,6 @@ FontInst ttfRender::GenerateUnicodeMSDFSubset(std::string src, UnicodeRange rang
         font.msdf_dat.MSDF.gl_texture.bind();
         glGenerateMipmap(GL_TEXTURE_2D);
     }
-
-    //font._dbg_ctx = a_ctx;
 
     //memory management
     _safe_free_a(gly);
@@ -4116,8 +3824,6 @@ void graphics::RenderString(FontInst *font, f32 x, f32 y, f32 z, const char* str
         this->SetShader(&defFontShader);
         defFontShader.SetMat4("screen_project", &str_proj_mat);
         font->msdf_dat.MSDF.gl_texture.bind();
-
-        
     } else {
         this->SetRenderState(rcFontRenderState);
 

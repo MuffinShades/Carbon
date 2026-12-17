@@ -331,6 +331,8 @@ var run = (function(edat) {
         mDeriv = iinf.maintainDerivatives;
     }
 
+    mDeriv = true;
+
     console.log(ddim, ctrans);
     console.log(mDeriv);
 
@@ -370,7 +372,19 @@ var run = (function(edat) {
             ctx.fillRect(0,0,can.width,can.height);
         },
         grid: function() {
+            var x = 0, y = 0;
 
+            for (y = zoomBox.bl[1]; y < can.height; y += 50) {
+                ctx.beginPath();
+                ctx.moveTo(0, y); ctx.lineTo(can.width, y);
+                ctx.stroke();
+            }
+
+            for (x = zoomBox.tl[0]; x < can.width; x += 50) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0); ctx.lineTo(x, can.height);
+                ctx.stroke();
+            }
         },
         curves: function(t) {
             for (c of cu) {
@@ -381,17 +395,18 @@ var run = (function(edat) {
                 for (var f of c.friends) {
                     var cf = cu[f];
 
-                    ctx.strokeStyle = '#999';
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.moveTo(c.p[1].x * t.xs + t.x, c.p[1].y * t.ys + t.y);
-                    ctx.lineTo(cf.p[1].x * t.xs + t.x, cf.p[1].y * t.ys + t.y);
-                    ctx.stroke();
+                    //ctx.strokeStyle = '#999';
+                    //ctx.lineWidth = 1;
+                    //ctx.beginPath();
+                    //ctx.moveTo(c.p[1].x * t.xs + t.x, c.p[1].y * t.ys + t.y);
+                    //ctx.lineTo(cf.p[1].x * t.xs + t.x, cf.p[1].y * t.ys + t.y);
+                    //ctx.stroke();
                 }
             }
         },
         all: function(t) {
             this.bg();
+            this.grid();
 
             if (options.showGrid) this.grid();
 
@@ -448,6 +463,42 @@ var run = (function(edat) {
                 };
             }
 
+    var computeAdjustInf = function(p0, p1, p2) {
+        return {
+            dx10: p1.x - p0.x,
+            dx21: p2.x - p1.x,
+            dx20: p2.x - p0.x,
+            dy10: p1.y - p0.y,
+            dy21: p2.y - p1.y,
+            dy20: p2.y - p0.y,
+            xp: ((p2.x - p0.x) != 0) ? (p1.x - p0.x) / (p2.x - p0.x) : 0.5,
+            yp: ((p2.y - p0.y) != 0) ? (p1.y - p0.y) / (p2.y - p0.y) : 0.5
+        }
+    }
+
+    var p1AdjustLoc = function(p0,p1,p2,I) {
+        const dx10 = p1.x - p0.x, dx21 = p2.x - p1.x, dx20 = p2.x-p0.x,
+            dy10 = p1.y - p0.y, dy21 = p2.y - p1.y, dy20 = p2.y-p0.y;
+
+        const gamma = I.dx10*I.dy21 - I.dx21*I.dy10;
+        const gepsil = 0.0001;
+        
+        var t;
+
+        if (Math.abs(gamma) <= gepsil) {
+            t = 0.5;
+        } else {
+            t = (I.dy21*dx20 - I.dx21*dy20) / gamma; //p0 relative
+        }
+
+        console.log(I);
+
+        return {
+            x: p0.x + (p2.x - p0.x) * I.xp,
+            y: p0.y + (p2.y - p0.y) * I.yp
+        };
+    }
+
     can.addEventListener('mousemove', function(e) {
         mouse.x = e.pageX - can.getBoundingClientRect().left - 1;
         mouse.y = e.pageY - can.getBoundingClientRect().top - 1;
@@ -456,38 +507,44 @@ var run = (function(edat) {
         render.all(ctrans);
 
         if (movCurve >= 0) {
-            const epsil_min = 0.0001;
-            var m1 = cMag(cu[movCurve], 0, 1), m2 = cMag(cu[movCurve], 0, 2);
-            if (m1 < epsil_min) m1 = epsil_min;
-            if (m2 < epsil_min) m2 = epsil_min;
-            var magR = m1 / m2,
-                _dot = pDot(
-                    pScale(
-                        pSub(cu[movCurve].p[1], cu[movCurve].p[0])
-                    , 1.0 / m1), 
+            //const epsil_min = 0.0001;
+            //var m1 = cMag(cu[movCurve], 0, 1), m2 = cMag(cu[movCurve], 0, 2);
+            //if (m1 < epsil_min) m1 = epsil_min;
+            //if (m2 < epsil_min) m2 = epsil_min;
+            //var magR = m1 / m2,
+                //_dot = pDot(
+                    //pScale(
+                    //    pSub(cu[movCurve].p[1], cu[movCurve].p[0])
+                    //, 1.0 / m1), 
                     /*pScale( 
                         pSub(cu[movCurve].p[2], cu[movCurve].p[0])
                     , 1.0 / m2)*/
-                    {x:1.0,y:0.0}
-                );
+                    //{x:1.0,y:0.0}
+                //);
 
-            if (_dot > 1.0) _dot = 1.0;
-            if (_dot < -1.0) _dot = -1.0;
+            //if (_dot > 1.0) _dot = 1.0;
+            //if (_dot < -1.0) _dot = -1.0;
 
-            var mTheta = Math.acos(_dot);
+            //var mTheta = Math.acos(_dot);
 
-            console.log(m1, m2, mTheta, _dot, magR);
+            //console.log(m1, m2, mTheta, _dot, magR);
 
-            const dir = pSub(cu[movCurve].p[2], cu[movCurve].p[0]);
+            //const dir = pSub(cu[movCurve].p[2], cu[movCurve].p[0]);
+
+            if (!cu[movCurve].adjI) {
+                cu[movCurve].adjI = computeAdjustInf(cu[movCurve].p[0],cu[movCurve].p[1],cu[movCurve].p[2]);
+            }
 
             cu[movCurve].p[movPoint].x = (mouse.x + mdx - ctrans.x)  / ctrans.xs;
             cu[movCurve].p[movPoint].y = (mouse.y + mdy - ctrans.y)  / ctrans.ys;
 
             if (movPoint != 1 && mDeriv) {
-                const M = magR * m2;
+                //const M = magR * m2;
 
-                cu[movCurve].p[1].x = cu[movCurve].p[0].x + Math.cos(mTheta) * M * Math.sign(dir.x);
-                cu[movCurve].p[1].y = cu[movCurve].p[0].y + Math.sin(mTheta) * M * Math.sign(dir.y);
+                //cu[movCurve].p[1].x = cu[movCurve].p[0].x + Math.cos(mTheta) * M * Math.sign(dir.x);
+                //cu[movCurve].p[1].y = cu[movCurve].p[0].y + Math.sin(mTheta) * M * Math.sign(dir.y);
+
+                cu[movCurve].p[1] = p1AdjustLoc(cu[movCurve].p[0],cu[movCurve].p[1],cu[movCurve].p[2],cu[movCurve].adjI);
             }
 
             const cc = cu[movCurve].p[movPoint];
@@ -495,8 +552,13 @@ var run = (function(edat) {
             console.log(cc);
 
             if (cc.ci >= 0) {
+                if (!cu[cc.ci].adjI) {
+                    cu[cc.ci].adjI = computeAdjustInf(cu[movCurve].p[0],cu[movCurve].p[1],cu[movCurve].p[2]);
+                }
+
                 cu[cc.ci].p[cc.cp].x = cu[movCurve].p[movPoint].x;
                 cu[cc.ci].p[cc.cp].y = cu[movCurve].p[movPoint].y;
+                if (mDeriv) cu[cc.ci].p[1] = p1AdjustLoc(cu[cc.ci].p[0],cu[cc.ci].p[1],cu[cc.ci].p[2],cu[cc.ci].adjI);
             }
         }
 
@@ -986,9 +1048,14 @@ var run = (function(edat) {
                             const tscl = 1.0 / 255.0;
                             var t0 = best.t, t1 = ((this.dat[k] >> 8) & 0xff) * tscl;
 
+                            const s = pSub(bez.p(tcu, t0), bez.p(fc, t1)); //subbed
+                            var vert = Math.abs(Math.atan2(s.y,s.x)) >= (Math.PI * 0.25); 
+
                             const fdat = {
                                 id: id,
-                                w: pMag(pSub(bez.p(tcu, t0), bez.p(fc, t1)))
+                                w: pMag(s),
+                                v: vert,
+                                ac: (vert) ? ((s.x > 0) ? id : i) : ((s.y > 0) ? id : i) //determines which curve is ther curve that is being adjusted
                             };
 
                             cu[besti].friends.push(fdat);
@@ -1060,14 +1127,126 @@ var run = (function(edat) {
             bmap.iniDat(cuv);
             bmap.render(can,ctx,true);
         },
-        snapShape: function() {
-            
+        snapShape: function(cuv, cellX, cellY, cellW, cellH) {
+            let i,j,c,f;
+
+            cellW /= ctrans.xs;
+            cellH /= -ctrans.ys;
+
+            console.log(cuv, cellW, cellH);
+
+            for (i = 0; i < cuv.length; i++) {
+                var adjP = function(p) {
+                    return {
+                        x: p.x + cellX,
+                        y: p.y + cellY,
+                        ci: p.ci,
+                        cp: p.cp
+                    };
+                }
+
+                var roundPx = function(p) {
+                    return {
+                        x: Math.round(p.x / cellW) * cellW,
+                        y: p.y,
+                        ci: p.ci,
+                        cp: p.cp
+                    };
+                }
+
+                var roundPy = function(p) {
+                    return {
+                        x: p.x,
+                        y: Math.round(p.y / cellH) * cellH,
+                        ci: p.ci,
+                        cp: p.cp
+                    };
+                }
+
+                c = cuv[i];
+
+                var p0 = adjP(c.p[0]), p1 = adjP(c.p[1]), p2 = adjP(c.p[2]);
+
+                for (j = 0; j <  c.friends.length; j++) {
+                    f = c.friends[j];
+
+                    if (f.ac == j) continue;
+
+                    console.log(p0,p1,p2)
+
+                    //horizontal shifting
+                    if (!f.vert) {
+                        p0 = roundPx(p0); p1 = roundPx(p1); p2 = roundPx(p2);
+                    } 
+                    //vertical shifting
+                    else {
+                        p0 = roundPy(p0); p1 = roundPy(p1); p2 = roundPy(p2);
+                    }
+
+                    console.log(p0,p1,p2);
+
+                    const movP = function(c, ci, pi, loc) {
+
+                        const _CI = c[ci].p[pi].ci, _CP = c[ci].p[pi].cp;
+
+                        var dpx1=0,dpy1=0,dpx2=0,dpy2=0
+
+                        if (_CI >= 0) {
+                            if (pi != 1 && _CP != 1) {
+                                dpx1 = c[_CI].p[1].x-c[_CI].p[_CP].x;
+                                dpy1 = c[_CI].p[1].y-c[_CI].p[_CP].y;
+
+                                dpx2 = c[ci].p[1].x-c[ci].p[pi].x;
+                                dpy2 = c[ci].p[1].y-c[ci].p[pi].y;
+
+                                c[_CI].p[_CP] = loc;
+
+                                c[_CI].p[1].x = c[_CI].p[_CP].x+dpx1;
+                                c[_CI].p[1].y = c[_CI].p[_CP].y+dpy1;
+                            }
+                        }
+
+                        if (pi != 1 && _CP != 1) {
+                            c[ci].p[pi] = loc;
+
+                            c[ci].p[1].x = c[ci].p[pi].x+dpx2;
+                            c[ci].p[1].y = c[ci].p[pi].y+dpy2;
+                        }
+                    }
+
+                    var pa0 = pAdd(p0, pSub(cuv[f.id].p[0],c.p[0]));
+                        pa0.ci = cuv[f.id].p[0].ci;
+                        pa0.cp = cuv[f.id].p[0].cp;
+
+                    var pa1 = pAdd(p1, pSub(cuv[f.id].p[1],c.p[1]));
+                        pa1.ci = cuv[f.id].p[1].ci;
+                        pa1.cp = cuv[f.id].p[1].cp;
+
+                    var pa2 = pAdd(p2, pSub(cuv[f.id].p[2],c.p[2]));
+                        pa2.ci = cuv[f.id].p[2].ci;
+                        pa2.cp = cuv[f.id].p[2].cp;
+
+                    movP(cuv, f.id, 0, pa0);
+                    movP(cuv, f.id, 1, pa1);
+                    movP(cuv, f.id, 2, pa2);
+                    movP(cuv, i, 0, p0); 
+                    movP(cuv, i, 1, p1); 
+                    movP(cuv, i, 2, p2); 
+                }
+            }
         }
     };
 
     render.all(ctrans);
 
-    ContourCorrect.fcFriendsBleedMap(cu);
+    ContourCorrect.fcFriendBleedMap(cu);
+
+    window.addEventListener('keydown', function(e) {
+        if (e.keyCode == 80) { //0
+            ContourCorrect.snapShape(cu, 0, 0, 50, 50);
+            render.all(ctrans);
+        }
+    })
 
     document.getElementById('controls').style.display = 'block';
     document.getElementById('g').style.display = 'none';

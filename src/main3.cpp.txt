@@ -1,0 +1,211 @@
+#include <iostream>
+#include "msutil.hpp"
+#include "game/game_main.hpp"
+#include "png.hpp"
+#include "bitmap.hpp"
+#include "ttf.hpp"
+#include "ttf_render.hpp"
+#include "polynom.hpp"
+#include "logger.hpp"
+#include "gl/window.hpp"
+#include "gl/geometry/rect.hpp"
+#include <crtdbg.h>
+#include "gl/ui/ui.hpp"
+#include "gl/ui/uiInst.hpp"
+#include "gl/ui/uiWin.hpp"
+#include "gl/ui/uiBasicObjects.hpp"
+#include "muvec.hpp"
+#include "nom.hpp"
+
+Window win;
+
+i32 main() {
+    Window::winIni();
+    win = Window("ui a0.0", 1000, 750, false);
+
+    UIObject::load();
+    UI::load();
+
+    UIInst *u_inst = createUIInst(&win);
+
+    UIWin *uWin = UIWin::createWin(u_inst, vec4(0,0,500,500));
+
+    UIText *testText = UIText::createNew("This is a test sentence wow");
+    //UIButton *testButton = UIButton::createNew("Button 1");
+
+    testText->setFontPtSize(9);
+
+    uWin->addChild(testText);
+
+    uWin->load();
+
+    f32 t = 0.1f;
+
+    while (win.isRunning()) {
+        u_inst->update();
+        u_inst->rerenderAll();
+        win.Update();
+    }
+
+    deleteUIInst(u_inst);
+    UIObject::close();
+
+    //
+    /*std::cout << "----- Stream Testing -----" << std::endl;
+    ByteStream stream = ByteStream();
+
+    stream.int_mode = IntFormat::IntFormat_BigEndian;
+
+    constexpr size_t NTESTS = 0xfffff;
+
+    for (i32 i = 0; i < NTESTS; i++) {
+        stream.writeUInt(0xAABBCC, 3);
+        stream.writeInt(i & 0xff, 1);
+        stream.writeInt(i & 0xffff, 2);
+        stream.writeInt(i & 0xffffff, 3);
+        stream.writeInt(i, 4);
+        stream.writeInt(i, 5);
+        stream.writeInt(i, 6);
+        stream.writeInt(i, 7);
+        stream.writeInt(i, 8);
+    }
+
+    stream.seek(0);
+
+    i32 i;
+
+    for (i = 0; i < NTESTS; i++) {
+        u64 uv = stream.readUInt(3);
+
+        if (uv != 0xAABBCC) {
+            std::cout << "Test " << i << ".0 failed! Got: " << uv << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        i64 v;
+
+        v = stream.readInt(1);
+
+        if (v != (i & 0xff)) {
+            std::cout << "Test " << i << ".1 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        v = stream.readInt(2);
+
+        if (v != (i & 0xffff)) {
+            std::cout << "Test " << i << ".2 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+        
+        v = stream.readInt(3);
+
+        if (v != (i & 0xffffff)) {
+            std::cout << "Test " << i << ".3 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+        
+        v = stream.readInt(4);
+
+        if (v != i) {
+            std::cout << "Test " << i << ".4 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        v = stream.readInt(5);
+
+        if (v != i) {
+            std::cout << "Test " << i << ".5 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        v = stream.readInt(6);
+
+        if (v != i) {
+            std::cout << "Test " << i << ".6 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        v = stream.readInt(7);
+
+        if (v != i) {
+            std::cout << "Test " << i << ".7 failed! Got: " << (u64) v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        v = stream.readInt(8);
+
+        if (v != i) {
+            std::cout << "Test " << i << ".8 failed! Got: " << v << ", expected: " << i << std::endl;
+            goto t_fail;
+        }
+
+        if (false) {
+        t_fail:
+            stream.__printDebugInfo();
+            break;
+        }
+    }
+
+    std::cout << "test done" << std::endl;*/
+
+    ///////////////////////////////////////////
+    //vector testing
+    /*mu_vec<i32> test_vec;
+
+    const size_t nTests = 20;
+
+    for (i32 i = 0; i < nTests; i++) {
+        test_vec.push(i);
+    }
+
+    for (i32 i = 0; i < nTests; i++) {
+        if (test_vec[i] != i) {
+            std::cout << "access failed: got: " << test_vec[i] << " expected " << i << std::endl; 
+        }
+    }
+
+    std::cout << "test 1 done" << std::endl;
+
+    //test remove
+    constexpr size_t nTests2 = 15;
+    size_t removeIdxs[nTests2] = {0};
+
+    srand(time(NULL));
+
+    for (i32 i = 0; i < nTests2; i++) {
+        removeIdxs[i] = rand() % ((nTests - 2) - i);
+    }
+
+    for (i32 i = 0; i < nTests2; i++) {
+        //std::cout << "removing: " << removeIdxs[i] << std::endl;
+        test_vec.remove(removeIdxs[i]);
+        //issue: swapping for index sz-2 and not index sz-1
+
+        std::cout << "len: " << test_vec.len() << std::endl;
+
+        i32 ii = 0;
+
+        i32 skips = 0;
+
+        for (i32 j = 0; j < test_vec.len(); j++) {
+            /*for (i32 k = 0; k <= i; k++) {
+                if (j == removeIdxs[k]) {
+                    j++;
+                    break;
+                }
+            } /
+
+            //if (test_vec[ii++] != j)
+            //    std::cout << "balls: " << j << " | " << test_vec[ii-1] << std::endl;
+
+            std::cout << ii << " | Value:" << test_vec[ii++] << std::endl;
+        }
+    }
+
+    std::cout << "test 2 done" << std::endl;
+
+    test_vec.free();*/
+
+    return 0;
+}
